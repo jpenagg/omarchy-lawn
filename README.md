@@ -11,7 +11,7 @@ Click the grass in the bar for a short stack of cards:
 - **Soil:** soil temperature and how fast the grass is growing.
 - **Rain this week:** what fell, what is coming, and whether to water.
 - **Frost-free:** the usual last frost of spring and first of fall, which the calendar hangs on.
-- **Calendar:** the job that is next, or every job whose window is open right now. Each has a check box. "Full calendar" shows the whole year.
+- **Calendar:** the job that is next, or every job whose window is open right now. Each has a check box. "Full calendar" shows the whole year. Jobs you never do can be switched off under "Jobs I do" in the settings; dethatching starts off for cool-season grass, which rarely builds enough thatch to need it.
 
 The bar icon's blades stand taller the faster the grass is growing, and carry a dot while a calendar job is open and not yet checked off.
 
@@ -50,7 +50,7 @@ omarchy-shell jpenagg.lawn done overseed     # check a calendar job off
 omarchy-shell jpenagg.lawn status            # resting, seedling, today, tomorrow, wet, frost, or hot
 ```
 
-Job ids for `done`: `preEmergent`, `springFeed`, `grubs`, `overseed`, `aerate`, `fallFeed`, `winterizer` for cool-season grass; `preEmergent`, `dethatch`, `plant`, `summerFeed`, `aerate`, `grubs`, `fallPreEmergent` for warm-season.
+Job ids for `done`: `preEmergent`, `springFeed`, `grubs`, `dethatch`, `aerate`, `overseed`, `fallFeed`, `winterizer` for cool-season grass; `preEmergent`, `dethatch`, `aerate`, `plant`, `summerFeed`, `grubs`, `fallPreEmergent` for warm-season.
 
 ## Settings
 
@@ -62,6 +62,7 @@ Set from the panel, or with `omarchy bar set jpenagg.lawn <key> <value>`:
 | `zone` | `Auto` | USDA hardiness zone (1a to 13b), or `Auto` to estimate it from the location |
 | `location` | unset | The lawn's own `{name, latitude, longitude}`, set by the town search |
 | `lastFrost`, `firstFrost` | blank | Your usual last spring and first fall frost as `MM-DD`, if you know them; blank to estimate |
+| `jobs` | all on but dethatching cool-season grass | Calendar jobs turned on or off, as `{"id": true or false}`. Set with the "Jobs I do" switches in the panel's settings |
 | `notify` | `false` | Send a notification when a calendar job's window opens |
 | `conditions` | `true` | Weather lookups (see below) |
 
@@ -77,7 +78,7 @@ Inches and °F are used where the system locale is US English; millimeters and �
 - **Climate** comes from thirty years of daily lows (1991 to 2020) at the lawn's location:
   - **The zone** is the average of each year's coldest night, which is how the USDA map is defined. The data is a weather model rather than station records, so it can land half a zone either side of the official map. Pick the zone by hand if you know it.
   - **The frost dates** are the average last night of spring at or below 1°C and first night of fall at or below 2°C. Those thresholds are the ones that best matched NOAA's 1991 to 2020 freeze-date normals at eighteen stations in six US regions: no bias on average, and typically within a week. Stations a few miles apart differ by more than that, so set `lastFrost` and `firstFrost` if you know yours.
-- **The calendar** hangs each job off those frost dates. Seeding, for cool-season grass, closes 45 days before the first fall frost and opens 30 days before that; pre-emergent goes down in the month before the last spring frost; the winterizer feeding falls around the first. Kentucky bluegrass, slow to germinate, gets an earlier seeding deadline; perennial ryegrass a later one. Where frost is too rare to plan around, or with weather lookups off, the dates fall back to a table written for zone 7a that slides about eight days per zone.
+- **The calendar** hangs each job off those frost dates. Seeding, for cool-season grass, closes 45 days before the first fall frost and opens 30 days before that; pre-emergent goes down in the month before the last spring frost; the winterizer feeding falls around the first. Kentucky bluegrass, slow to germinate, gets an earlier seeding deadline; perennial ryegrass a later one. Dethatching and aerating share the seeding window and are listed before it, in the order they are done, because they have to happen the same day as seeding or just before; aerating after seeding tears up the seed. Once seeding is checked off, any of them still undone shows as skipped. With seeding turned off, aerating runs on to 25 days before the first frost instead. Where frost is too rare to plan around, or with weather lookups off, the dates fall back to a table written for zone 7a that slides about eight days per zone.
 - **A check box** counts for the job's current or coming window; next year's starts unchecked. A window that has just closed stays on the list for three weeks.
 - **The location** is the town set in the panel; without one, the Weather widget's location; without that, a guess from the network address.
 

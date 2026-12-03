@@ -53,6 +53,8 @@
     "other": "%1 days ago"
   },
   "job.done": "Done",
+  "job.skipped": "Skipped",
+  "job.seedDown": "seed is down",
   "job.preEmergent": "Pre-emergent",
   "job.springFeed": "Spring feeding",
   "job.grubs": "Grub prevention",
@@ -92,6 +94,8 @@
   "basis.noFrost": "Frost is too rare here to plan around, so the calendar follows zone %1.",
   "basis.offline": "Weather lookups are off, so the calendar follows zone %1.",
   "basis.unknown": "Couldn't work out your frost dates, so the calendar follows zone %1.",
+  "jobs.label": "Jobs I do",
+  "jobs.note": "Untick what you skip. Dethatching only pays off once thatch is over ½ in thick.",
   "notify.label": "Notify me when a job's window opens",
   "notify.job": "Lawn: %1",
   "notify.job.body": "Its window is open. See Lawn Almanac for the dates.",

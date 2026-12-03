@@ -326,13 +326,16 @@ test("frost dates can be set by hand", () => {
 })
 
 test("with frost dates, the calendar hangs each job off them", () => {
-  const jobs = Model.calendar("Tall fescue", "7a", "2026-01-15", null, false, EMPTY_LOG, CLIMATE)
+  const jobs = Model.calendar("Tall fescue", "7a", "2026-01-15", null, false, EMPTY_LOG, CLIMATE, { dethatch: true })
   // Pre-emergent runs up to the last frost. Seeding closes 45 days before the
   // first fall frost and opens 30 days before that.
   assert.deepEqual([find(jobs, "preEmergent").start, find(jobs, "preEmergent").end], ["2026-03-19", "2026-04-13"])
   assert.deepEqual([find(jobs, "overseed").start, find(jobs, "overseed").end], ["2026-08-10", "2026-09-09"])
   assert.deepEqual([find(jobs, "winterizer").start, find(jobs, "winterizer").end], ["2026-10-14", "2026-11-07"])
-  assert.equal(jobs.length, 7)
+  // Dethatching and aerating share the seeding window and come before it.
+  for (const id of ["dethatch", "aerate"]) assert.deepEqual([find(jobs, id).start, find(jobs, id).end], ["2026-08-10", "2026-09-09"])
+  assert.deepEqual(jobs.filter((job) => job.start === "2026-08-10").map((job) => job.id), ["dethatch", "aerate", "overseed"])
+  assert.equal(jobs.length, 8)
 
   // The zone no longer moves the dates: the frosts are measured where the lawn is.
   const other = Model.calendar("Tall fescue", "4a", "2026-01-15", null, false, EMPTY_LOG, CLIMATE)
@@ -350,6 +353,9 @@ test("with frost dates, the calendar hangs each job off them", () => {
   // Warm-season grass is planted going into summer, and fed until two months before frost.
   const bermuda = Model.calendar("Bermuda", "8a", "2026-01-15", null, false, EMPTY_LOG, { zone: "8a", lastFrost: 87, firstFrost: 312 })
   assert.equal(find(bermuda, "overseed"), undefined)
+  // Warm-season aerating shares the planting window, and comes first.
+  assert.deepEqual([find(bermuda, "aerate").start, find(bermuda, "aerate").end], [find(bermuda, "plant").start, find(bermuda, "plant").end])
+  assert.ok(bermuda.findIndex((job) => job.id === "aerate") < bermuda.findIndex((job) => job.id === "plant"))
   assert.equal(find(bermuda, "plant").start, "2026-05-03")
   assert.equal(find(bermuda, "summerFeed").end, "2026-09-10")
 
@@ -468,7 +474,7 @@ test("open windows come first, then just-closed ones, then what is next", () => 
   assert.equal(jobs[0].active, true)
   const upcoming = jobs.filter((job) => !job.active && !job.late).map((job) => job.daysUntil)
   assert.deepEqual(upcoming, upcoming.slice().sort((a, b) => a - b))
-  assert.deepEqual(Model.openJobs(jobs).map((job) => job.id).sort(), ["aerate", "overseed"])
+  assert.deepEqual(Model.openJobs(jobs).map((job) => job.id), ["aerate", "overseed"])
 
   // The winterizer window ended Nov 15: it stays on the list for three weeks.
   const late = Model.calendar("Tall fescue", "7a", "2026-11-24", null, false, EMPTY_LOG, null)
@@ -481,6 +487,37 @@ test("open windows come first, then just-closed ones, then what is next", () => 
   assert.equal(find(gone, "winterizer").start, "2027-10-20")
 })
 
+test("jobs can be turned off, and dethatching cool-season grass starts off", () => {
+  const at = (grass, choices) => Model.calendar(grass, "7a", "2026-01-15", null, false, EMPTY_LOG, CLIMATE, choices)
+  const ids = (jobs) => jobs.map((job) => job.id).sort()
+  assert.equal(Model.jobOnByDefault("Tall fescue", "dethatch"), false)
+  assert.equal(Model.jobOnByDefault("Bermuda", "dethatch"), true)
+  assert.equal(Model.jobOn({}, "Tall fescue", "aerate"), true)
+  assert.deepEqual(Model.jobsFor("Tall fescue"), ["preEmergent", "springFeed", "grubs", "dethatch", "aerate", "overseed", "fallFeed", "winterizer"])
+
+  // Off jobs leave the calendar, and so the short list, the dot and alerts.
+  assert.equal(find(at("Tall fescue", {}), "dethatch"), undefined)
+  assert.equal(find(at("Tall fescue", { dethatch: true }), "dethatch").start, "2026-08-10")
+  assert.equal(find(at("Tall fescue", { grubs: false }), "grubs"), undefined)
+  assert.equal(find(at("Bermuda", { dethatch: false }), "dethatch"), undefined)
+
+  // With no seeding to get ahead of, aerating runs on into the fall.
+  assert.equal(find(at("Tall fescue", {}), "aerate").end, "2026-09-09")
+  assert.equal(find(at("Tall fescue", { overseed: false }), "aerate").end, "2026-09-29")
+  assert.equal(find(at("Bermuda", { plant: false }), "aerate").end > find(at("Bermuda", {}), "aerate").end, true)
+  const offline = (choices) => find(Model.calendar("Tall fescue", "7a", "2026-01-15", null, false, EMPTY_LOG, null, choices), "aerate").end
+  assert.deepEqual([offline({}), offline({ overseed: false })], ["2026-09-30", "2026-10-05"])
+
+  // The setting keeps only known jobs and booleans, and only what differs
+  // from the default; back to all defaults is null, which removes the key.
+  assert.deepEqual(Model.cleanJobChoices({ aerate: "false", grubs: true, [MARKUP]: false, winterizer: 1 }), { aerate: false, grubs: true })
+  assert.deepEqual(Model.cleanJobChoices([true]), {})
+  assert.deepEqual(Model.withJobChoice({}, "Tall fescue", "dethatch", true), { dethatch: true })
+  assert.equal(Model.withJobChoice({ dethatch: true }, "Tall fescue", "dethatch", false), null)
+  assert.deepEqual(Model.withJobChoice({ grubs: false }, "Tall fescue", "aerate", false), { grubs: false, aerate: false })
+  assert.equal(Model.withJobChoice(null, "Tall fescue", MARKUP, false), null)
+})
+
 test("the short list is what is open, or else the one job that is next", () => {
   const at = (today, log, grass) => Model.calendar(grass || "Tall fescue", "7a", today, null, false, log || EMPTY_LOG, null)
   const ids = (jobs) => Model.shortCalendar(jobs).map((job) => job.id)
@@ -489,19 +526,20 @@ test("the short list is what is open, or else the one job that is next", () => {
   assert.deepEqual(ids(at("2026-11-24")), ["preEmergent"])
   assert.deepEqual(ids(at("2026-12-20")), ["preEmergent"])
   assert.deepEqual(ids(at("2026-12-20", null, "Bermuda")), ["preEmergent"])
-  // Early fall, when three windows overlap: all three, soonest to close first.
-  assert.deepEqual(ids(at("2026-09-10")), ["overseed", "aerate", "fallFeed"])
+  // Early fall, when the windows overlap: all of them, soonest to close
+  // first, and the seeding jobs in the order they are done.
+  assert.deepEqual(ids(at("2026-09-10")), ["aerate", "overseed", "fallFeed"])
   // One of them ticked off drops out; all of them ticked leaves what is next.
-  const seeded = Model.toggleJob(EMPTY_LOG, find(at("2026-09-10"), "overseed"), "2026-09-10")
-  assert.deepEqual(ids(at("2026-09-10", seeded)), ["aerate", "fallFeed"])
-  let all = seeded
-  for (const id of ["aerate", "fallFeed"]) all = Model.toggleJob(all, find(at("2026-09-10", all), id), "2026-09-10")
+  const aerated = Model.toggleJob(EMPTY_LOG, find(at("2026-09-10"), "aerate"), "2026-09-10")
+  assert.deepEqual(ids(at("2026-09-10", aerated)), ["overseed", "fallFeed"])
+  let all = aerated
+  for (const id of ["overseed", "fallFeed"]) all = Model.toggleJob(all, find(at("2026-09-10", all), id), "2026-09-10")
   assert.deepEqual(ids(at("2026-09-10", all)), ["winterizer"])
   assert.deepEqual(Model.shortCalendar([]), [])
 })
 
 test("a job is checked off for its window, and the next year starts unchecked", () => {
-  const at = (today, log) => Model.calendar("Tall fescue", "7a", today, null, false, log, null)
+  const at = (today, log) => Model.calendar("Tall fescue", "7a", today, null, false, log, null, { dethatch: true })
 
   let log = Model.toggleJob(EMPTY_LOG, find(at("2026-09-01", EMPTY_LOG), "overseed"), "2026-09-01")
   assert.deepEqual(log.done, { overseed: ["2026-09-01"] })
@@ -510,8 +548,15 @@ test("a job is checked off for its window, and the next year starts unchecked", 
   // Still-to-do jobs that are open sort above the finished one, and it no
   // longer counts as open.
   const openIds = done.filter((job) => job.active).map((job) => job.id)
-  assert.equal(openIds[openIds.length - 1], "overseed")
-  assert.deepEqual(Model.openJobs(done).map((job) => job.id), ["aerate", "fallFeed"])
+  assert.deepEqual(Model.openJobs(done).map((job) => job.id), ["fallFeed"])
+  // Once the seed is down, dethatching and aerating would tear it up: skipped,
+  // not open, and below the jobs still to do. Ticking one anyway still counts.
+  assert.deepEqual(done.filter((job) => job.skipped).map((job) => job.id), ["dethatch", "aerate"])
+  assert.deepEqual(openIds, ["fallFeed", "dethatch", "aerate", "overseed"])
+  const aeratedToo = Model.toggleJob(log, find(done, "aerate"), "2026-09-05")
+  assert.equal(find(at("2026-09-05", aeratedToo), "aerate").skipped, false)
+  // Skipping lasts only for this year's window.
+  assert.equal(find(at("2027-09-01", log), "aerate").skipped, false)
 
   // Next year's window starts unchecked, and the old tick is kept.
   assert.equal(find(at("2027-09-01", log), "overseed").doneOn, "")
@@ -639,7 +684,7 @@ test("the water balance compares the week's rain with what turf needs", () => {
 test("an alert fires once per open job's window", () => {
   const jobs = Model.calendar("Tall fescue", "7a", "2026-09-01", null, false, EMPTY_LOG, null)
   const keys = Model.alerts(jobs).map((alert) => alert.key)
-  assert.deepEqual(keys, ["job:overseed:2026-08-20", "job:aerate:2026-08-25"])
+  assert.deepEqual(keys, ["job:aerate:2026-08-20", "job:overseed:2026-08-20"])
   // The same window the next day has the same key, so it is not announced twice.
   assert.deepEqual(Model.alerts(Model.calendar("Tall fescue", "7a", "2026-09-02", null, false, EMPTY_LOG, null)).map((alert) => alert.key), keys)
   assert.deepEqual(Model.alerts([]), [])

@@ -50,6 +50,9 @@ Item {
   // laptop travels, so this wins over anything detected.
   readonly property var ownLocation: Model.cleanLocation(setting("location", null))
   readonly property bool imperial: Model.usesImperial(Qt.locale().name)
+  // Which calendar jobs are turned on or off, where that differs from the
+  // default: {id: true or false}.
+  readonly property var jobChoices: Model.cleanJobChoices(setting("jobs", null))
 
   // ---- State.
   property string today: Qt.formatDate(new Date(), "yyyy-MM-dd")
@@ -107,7 +110,7 @@ Item {
     return rate === null ? 0 : rate
   }
   readonly property var water: Model.waterBalance(activeConditions, today, grassType)
-  readonly property var jobs: Model.calendar(grassType, zone, today, activeConditions, southern, log, climate)
+  readonly property var jobs: Model.calendar(grassType, zone, today, activeConditions, southern, log, climate, jobChoices)
   readonly property int openJobCount: Model.openJobs(jobs).length
 
   readonly property string conditionsStatus: {

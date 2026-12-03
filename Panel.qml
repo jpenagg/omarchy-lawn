@@ -203,6 +203,7 @@ Panel {
 
   function jobValue(job) {
     if (job.doneOn !== "") return wording.t("job.done")
+    if (job.skipped) return wording.t("job.skipped")
     if (job.late) return wording.t("job.closed")
     if (job.active) return wording.t("job.now")
     return wording.tn("job.in", job.daysUntil)
@@ -210,6 +211,7 @@ Panel {
 
   function jobValueNote(job) {
     if (job.doneOn !== "") return wording.shortDate(job.doneOn)
+    if (job.skipped) return wording.t("job.seedDown")
     if (job.late) return wording.tn("job.ago", job.daysLate)
     if (job.active) return job.daysLeft <= 0 ? wording.t("job.lastDay") : wording.tn("job.left", job.daysLeft)
     return ""
@@ -439,8 +441,8 @@ Panel {
                 note: wording.dateRange(modelData.start, modelData.end)
                 value: lawn.jobValue(modelData)
                 valueNote: lawn.jobValueNote(modelData)
-                emphasized: modelData.active && !done
-                muted: done
+                emphasized: modelData.active && !done && !modelData.skipped
+                muted: done || modelData.skipped
                 hasCursor: lawn.jobCursor === modelData.id
 
                 CheckBox {

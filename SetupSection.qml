@@ -201,6 +201,72 @@ Column {
       wrapMode: Text.WordWrap
     }
 
+    // The calendar jobs this lawn gets, each with a switch. Turning one off
+    // takes it out of the calendar, the bar's dot, and notifications.
+    Column {
+      width: parent.width
+      spacing: Style.spacing.labelGap
+
+      PlainText {
+        text: root.words.t("jobs.label")
+        dim: true
+        font.pixelSize: Style.font.caption
+        font.bold: true
+      }
+
+      Grid {
+        id: jobGrid
+        width: parent.width
+        columns: 2
+        columnSpacing: Style.space(10)
+        rowSpacing: Style.space(6)
+
+        Repeater {
+          model: Model.jobsFor(root.store.grassType)
+
+          Row {
+            id: jobRow
+            required property string modelData
+            readonly property bool on: Model.jobOn(root.store.jobChoices, root.store.grassType, modelData)
+            width: Math.floor((jobGrid.width - jobGrid.columnSpacing) / 2)
+            spacing: Style.space(8)
+
+            function flip() {
+              root.ui.persistSettings({ jobs: Model.withJobChoice(root.store.jobChoices, root.store.grassType, jobRow.modelData, !jobRow.on) })
+            }
+
+            CheckBox {
+              id: jobBox
+              anchors.verticalCenter: parent.verticalCenter
+              checked: jobRow.on
+              onToggled: jobRow.flip()
+            }
+            PlainText {
+              anchors.verticalCenter: parent.verticalCenter
+              width: parent.width - jobBox.width - parent.spacing
+              text: root.words.t("job." + jobRow.modelData)
+              dim: !jobRow.on
+              elide: Text.ElideRight
+
+              MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: jobRow.flip()
+              }
+            }
+          }
+        }
+      }
+
+      PlainText {
+        width: parent.width
+        text: root.words.t("jobs.note")
+        dim: true
+        font.pixelSize: Style.font.bodySmall
+        wrapMode: Text.WordWrap
+      }
+    }
+
     Row {
       width: parent.width
       spacing: Style.space(10)

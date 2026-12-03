@@ -551,6 +551,14 @@ function frostDate(day, year) {
 //
 // soilC is the soil temperature the job wants, which the panel checks against
 // the live reading.
+//
+// seeding marks the job that puts seed down. prep marks the jobs that open up
+// the soil for it (dethatching, aerating): they share the seeding window and
+// come before it in the list, because they have to be done the same day as
+// the seeding or just before. Done afterwards, they tear up the new seed, so
+// once the seeding is checked off any prep still undone is skipped. solo is
+// where a prep job's window ends instead when seeding is turned off, since
+// there is no seed to get ahead of.
 
 var DAYS_PER_ZONE = 8
 
@@ -558,8 +566,9 @@ var COOL_SEASON_JOBS = [
   { id: "preEmergent", from: [3, 20], to: [4, 15], season: "spring", frost: [["LF", -30], ["LF", -5]], soilC: [10, 13] },
   { id: "springFeed", from: [5, 10], to: [6, 5], season: "spring", frost: [["LF", 25], ["LF", 50]], soilC: null },
   { id: "grubs", from: [6, 1], to: [7, 15], season: "spring", frost: [["LF", 45], ["LF", 90]], soilC: null },
+  { id: "dethatch", from: [8, 20], to: [9, 30], season: "fall", frost: [["FF", -75], ["FF", -45]], soilC: null, prep: true },
+  { id: "aerate", from: [8, 20], to: [9, 30], season: "fall", frost: [["FF", -75], ["FF", -45]], soilC: null, prep: true, solo: { to: [10, 5], frost: ["FF", -25] } },
   { id: "overseed", from: [8, 20], to: [9, 30], season: "fall", frost: [["FF", -75], ["FF", -45]], soilC: [10, 18], seeding: true },
-  { id: "aerate", from: [8, 25], to: [10, 5], season: "fall", frost: [["FF", -65], ["FF", -25]], soilC: null },
   { id: "fallFeed", from: [9, 5], to: [10, 15], season: "fall", frost: [["FF", -50], ["FF", -10]], soilC: null },
   { id: "winterizer", from: [10, 20], to: [11, 15], season: "fall", frost: [["FF", -10], ["FF", 14]], soilC: null }
 ]
@@ -567,9 +576,9 @@ var COOL_SEASON_JOBS = [
 var WARM_SEASON_JOBS = [
   { id: "preEmergent", from: [3, 1], to: [3, 25], season: "spring", frost: [["LF", -40], ["LF", -15]], soilC: [10, 13] },
   { id: "dethatch", from: [4, 20], to: [5, 15], season: "spring", frost: [["LF", 15], ["LF", 40]], soilC: null },
+  { id: "aerate", from: [5, 15], to: [7, 5], season: "spring", frost: [["LF", 35], ["LF", 85]], soilC: null, prep: true, solo: { to: [7, 15], frost: ["LF", 95] } },
   { id: "plant", from: [5, 15], to: [7, 5], season: "spring", frost: [["LF", 35], ["LF", 85]], soilC: [18, 27], seeding: true },
   { id: "summerFeed", from: [5, 15], to: [8, 15], season: "spring", frost: [["LF", 35], ["FF", -60]], soilC: null },
-  { id: "aerate", from: [5, 20], to: [7, 15], season: "spring", frost: [["LF", 40], ["LF", 95]], soilC: null },
   { id: "grubs", from: [6, 1], to: [7, 15], season: "spring", frost: [["LF", 50], ["LF", 95]], soilC: null },
   { id: "fallPreEmergent", from: [9, 1], to: [9, 25], season: "fall", frost: [["FF", -70], ["FF", -45]], soilC: null }
 ]
@@ -586,6 +595,48 @@ function jobIds() {
   return out
 }
 
+// ---- Which jobs the lawn's owner does. Every job is on unless turned off,
+// except dethatching cool-season grass: tall fescue and the other bunch
+// grasses rarely build enough thatch (over half an inch) to need it.
+
+function jobsFor(grassType) {
+  var jobs = isWarmSeason(grassType) ? WARM_SEASON_JOBS : COOL_SEASON_JOBS
+  return jobs.map(function(job) { return job.id })
+}
+
+function jobOnByDefault(grassType, id) {
+  return !(id === "dethatch" && !isWarmSeason(grassType))
+}
+
+// The `jobs` setting, {id: true or false}, kept to known ids and booleans
+// ("true" and "false" as strings too, as `omarchy bar set` stores them).
+function cleanJobChoices(value) {
+  var out = {}
+  if (!value || typeof value !== "object" || Array.isArray(value)) return out
+  var ids = jobIds()
+  for (var i = 0; i < ids.length; i++) {
+    var choice = value[ids[i]]
+    if (choice === true || choice === "true") out[ids[i]] = true
+    else if (choice === false || choice === "false") out[ids[i]] = false
+  }
+  return out
+}
+
+function jobOn(choices, grassType, id) {
+  var clean = cleanJobChoices(choices)
+  return id in clean ? clean[id] : jobOnByDefault(grassType, id)
+}
+
+// The setting with one job turned on or off, or null when every job is back
+// to its default.
+function withJobChoice(choices, grassType, id, on) {
+  var next = cleanJobChoices(choices)
+  if (jobIds().indexOf(id) === -1) return Object.keys(next).length > 0 ? next : null
+  if (on === jobOnByDefault(grassType, id)) delete next[id]
+  else next[id] = on === true
+  return Object.keys(next).length > 0 ? next : null
+}
+
 // A window that has just closed stays on the list this long, marked as
 // closed, so a job done on its last days can still be checked off and a
 // missed one is not silently replaced by next year's.
@@ -595,20 +646,24 @@ function isoDate(year, monthDay) {
   return year + "-" + (monthDay[0] < 10 ? "0" : "") + monthDay[0] + "-" + (monthDay[1] < 10 ? "0" : "") + monthDay[1]
 }
 
-// A job's window in one year: {start, end}.
-function jobWindow(job, year, grass, zone, climate, southern) {
-  var seedShift = job.seeding ? grass.seedEndShift : 0
+// A job's window in one year: {start, end}. solo is true when seeding is
+// turned off, which frees prep jobs from its deadline.
+function jobWindow(job, year, grass, zone, climate, southern, solo) {
+  var alone = solo === true && job.solo ? job.solo : null
+  var seedShift = (job.seeding || job.prep) && !alone ? grass.seedEndShift : 0
+  var endMark = alone ? alone.frost : job.frost[1]
+  var endDay = alone ? alone.to : job.to
   if (hasFrostDates(climate)) {
     var anchor = function(mark) { return (mark[0] === "LF" ? climate.lastFrost : climate.firstFrost) + mark[1] }
     var from = anchor(job.frost[0])
-    var to = anchor(job.frost[1]) + seedShift
+    var to = anchor(endMark) + seedShift
     // South of the equator a window can run across New Year.
     if (to < from) to += 365
     return { start: dateAfter(year + "-01-01", from), end: dateAfter(year + "-01-01", to) }
   }
   var colder = Math.round((7 - zoneValue(zone)) * DAYS_PER_ZONE)
   var shift = (job.season === "spring" ? colder : -colder) + (southern ? 182 : 0)
-  return { start: dateAfter(isoDate(year, job.from), shift), end: dateAfter(isoDate(year, job.to), shift + seedShift) }
+  return { start: dateAfter(isoDate(year, job.from), shift), end: dateAfter(isoDate(year, endDay), shift + seedShift) }
 }
 
 // "cold", "ideal", or "warm" for a job that cares about soil temperature;
@@ -649,23 +704,30 @@ function toggleJob(log, job, today) {
 
 // The year's jobs for this grass, each with its next window:
 // {id, start, end, since, active, late, daysUntil, daysLeft, daysLate, soil,
-// seeding, doneOn}. Open windows come first (the one closing soonest on top,
-// those already checked off below it), then any that just closed, then the
-// rest in the order they open.
-function calendar(grassType, zone, today, conditions, southern, log, climate) {
+// seeding, prep, doneOn, skipped}. skipped marks prep left undone once the
+// seed is down. Open windows come first (the one closing soonest on top,
+// those already checked off or skipped below it), then any that just closed,
+// then the rest in the order they open; jobs that tie keep the order they are
+// done in. Jobs turned off in `choices` are left out.
+function calendar(grassType, zone, today, conditions, southern, log, climate, choices) {
   if (!isDate(today)) return []
   var grass = grassFor(grassType)
   var year = parseInt(today.slice(0, 4), 10)
   var jobs = grass.warm ? WARM_SEASON_JOBS : COOL_SEASON_JOBS
+  var solo = true
+  for (var k = 0; k < jobs.length; k++) {
+    if (jobs[k].seeding && jobOn(choices, grass.name, jobs[k].id)) solo = false
+  }
 
   var out = []
   for (var i = 0; i < jobs.length; i++) {
     var job = jobs[i]
+    if (!jobOn(choices, grass.name, job.id)) continue
     for (var y = year - 1; y <= year + 1; y++) {
-      var win = jobWindow(job, y, grass, zone, climate, southern)
+      var win = jobWindow(job, y, grass, zone, climate, southern, solo)
       if (dateAfter(win.end, GRACE_DAYS) < today) continue
 
-      var since = dateAfter(jobWindow(job, y - 1, grass, zone, climate, southern).end, GRACE_DAYS)
+      var since = dateAfter(jobWindow(job, y - 1, grass, zone, climate, southern, solo).end, GRACE_DAYS)
       var late = win.end < today
       var active = win.start <= today && !late
       out.push({
@@ -680,19 +742,32 @@ function calendar(grassType, zone, today, conditions, southern, log, climate) {
         daysLate: late ? daysBetween(win.end, today) : null,
         soil: soilFit(job, conditions),
         seeding: job.seeding === true,
-        doneOn: doneOn(log, job.id, since, win.end, today)
+        prep: job.prep === true,
+        doneOn: doneOn(log, job.id, since, win.end, today),
+        skipped: false,
+        order: i
       })
       break
     }
   }
 
+  for (var s = 0; s < out.length; s++) {
+    if (!out[s].seeding || out[s].doneOn === "") continue
+    for (var p = 0; p < out.length; p++) {
+      var prep = out[p]
+      if (prep.prep && prep.doneOn === "" && prep.start <= out[s].doneOn && out[s].doneOn <= dateAfter(prep.end, GRACE_DAYS)) prep.skipped = true
+    }
+  }
+
+  var pending = function(job) { return job.doneOn === "" && !job.skipped }
   out.sort(function(a, b) {
     if (a.active !== b.active) return a.active ? -1 : 1
-    if (a.active && (a.doneOn === "") !== (b.doneOn === "")) return a.doneOn === "" ? -1 : 1
-    if (a.active) return a.daysLeft - b.daysLeft
-    if (a.late !== b.late) return a.late ? -1 : 1
-    if (a.late) return a.daysLate - b.daysLate
-    return a.daysUntil - b.daysUntil
+    if (a.active && pending(a) !== pending(b)) return pending(a) ? -1 : 1
+    if (a.active && a.daysLeft !== b.daysLeft) return a.daysLeft - b.daysLeft
+    if (!a.active && a.late !== b.late) return a.late ? -1 : 1
+    if (a.late && a.daysLate !== b.daysLate) return a.daysLate - b.daysLate
+    if (!a.active && !a.late && a.daysUntil !== b.daysUntil) return a.daysUntil - b.daysUntil
+    return a.order - b.order
   })
   return out
 }
@@ -708,9 +783,9 @@ function shortCalendar(jobs) {
   return []
 }
 
-// Jobs whose window is open and that are not checked off yet.
+// Jobs whose window is open and that are not checked off or skipped yet.
 function openJobs(jobs) {
-  return (jobs || []).filter(function(job) { return job.active && job.doneOn === "" })
+  return (jobs || []).filter(function(job) { return job.active && job.doneOn === "" && !job.skipped })
 }
 
 // ---- Growth: how fast the grass is growing, from how well the week's
@@ -1015,6 +1090,11 @@ if (typeof module !== "undefined") {
     climateWith: climateWith,
     frostDate: frostDate,
     jobIds: jobIds,
+    jobsFor: jobsFor,
+    jobOnByDefault: jobOnByDefault,
+    cleanJobChoices: cleanJobChoices,
+    jobOn: jobOn,
+    withJobChoice: withJobChoice,
     jobWindow: jobWindow,
     soilFit: soilFit,
     doneOn: doneOn,
