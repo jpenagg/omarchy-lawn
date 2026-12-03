@@ -18,6 +18,12 @@ Rectangle {
   property bool emphasized: false
   property bool muted: false
   property bool hasCursor: false
+  // Clickable as a whole: hovering anywhere on it reports `hovered`, and a
+  // click anywhere that is not a control of its own reports `clicked`.
+  property bool interactive: false
+
+  signal hovered()
+  signal clicked()
 
   default property alias leading: leadingSlot.data
 
@@ -33,6 +39,16 @@ Rectangle {
   implicitHeight: pad * 2 + Math.max(labels.implicitHeight, values.implicitHeight) + (gauged ? Style.space(9) + track.height : 0)
   radius: Style.cornerRadius
   color: mix(Commons.Color.popups.background, foreground, (emphasized ? 0.11 : 0.06) + (hasCursor ? 0.05 : 0))
+
+  // Under everything else, so a check box inside keeps its own clicks.
+  MouseArea {
+    visible: card.interactive
+    anchors.fill: parent
+    hoverEnabled: true
+    cursorShape: Qt.PointingHandCursor
+    onContainsMouseChanged: if (containsMouse) card.hovered()
+    onClicked: card.clicked()
+  }
 
   Row {
     id: leadingSlot

@@ -1,14 +1,11 @@
 import QtQuick
 
-// Three blades of grass fanning out of one tuft. `growth` runs from 0 (freshly
-// cut: shorter and upright) to 1 (ready to mow: full height, the outer blades
-// arching over). A Canvas rather than a Shape so the bar measures the item's
-// fixed bounds: the blades then grow inside the icon instead of being scaled
-// back to fill it.
+// Three blades of grass fanning out of one tuft, the tall middle one filling
+// the icon's height and the outer two arching over. A Canvas rather than a
+// Shape so the bar measures the item's fixed bounds.
 Canvas {
   id: root
 
-  property real growth: 0
   property color color: "white"
   // A dot in the top corner: something on the lawn calendar wants doing.
   property bool dot: false
@@ -22,13 +19,9 @@ Canvas {
     { root: 0.50, tip: 0.55, height: 1.00 }
   ]
 
-  // How much of its grown height a blade keeps right after a mow.
-  readonly property real cutHeight: 0.7
-
   width: 16
   height: 16
 
-  onGrowthChanged: requestPaint()
   onColorChanged: requestPaint()
   onDotChanged: requestPaint()
   onWidthChanged: requestPaint()
@@ -40,17 +33,15 @@ Canvas {
 
     var w = width
     var h = height
-    var g = Math.max(0, Math.min(1, growth))
-    var half = w * 0.085
+    var half = w * 0.095
 
     ctx.fillStyle = root.color
 
     for (var i = 0; i < blades.length; i++) {
       var blade = blades[i]
       var x = w * blade.root
-      var bladeHeight = h * blade.height * (cutHeight + (1 - cutHeight) * g)
-      // A cut blade stands nearly straight; it arches out as it grows.
-      var tipX = x + w * (blade.tip - blade.root) * (0.45 + 0.55 * g)
+      var bladeHeight = h * blade.height
+      var tipX = w * blade.tip
       var tipY = h - bladeHeight
       var lean = tipX - x
 
@@ -67,8 +58,8 @@ Canvas {
     }
 
     if (dot) {
-      // Clear a ring around the dot first, so it stays separate from a blade
-      // that has grown up behind it.
+      // Clear a ring around the dot first, so it stays separate from the
+      // blade behind it.
       var radius = w * 0.14
       ctx.globalCompositeOperation = "destination-out"
       ctx.beginPath()

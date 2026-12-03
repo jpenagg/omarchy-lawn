@@ -241,13 +241,6 @@ Panel {
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
 
-  // The blades stand as tall as the grass is growing fast: full height in
-  // the flush of spring, cropped short when the lawn is resting.
-  property real shownGrowth: store ? store.growthRate : 1
-  Behavior on shownGrowth {
-    NumberAnimation { duration: Style.duration(220); easing.type: Easing.Bezier; easing.bezierCurve: Style.easeOut }
-  }
-
   BarIconButton {
     id: button
     anchors.fill: parent
@@ -259,7 +252,6 @@ Panel {
       GrassIcon {
         width: Style.bar.iconSize
         height: Style.bar.iconSize
-        growth: lawn.shownGrowth
         color: button.foreground
         // Dotted while a calendar job is open and not yet checked off.
         dot: lawn.store ? lawn.store.openJobCount > 0 : false
@@ -329,7 +321,6 @@ Panel {
               anchors.horizontalCenter: parent.horizontalCenter
               width: Style.space(40)
               height: Style.space(40)
-              growth: lawn.shownGrowth
               color: lawn.foreground
             }
 
@@ -444,6 +435,9 @@ Panel {
                 emphasized: modelData.active && !done && !modelData.skipped
                 muted: done || modelData.skipped
                 hasCursor: lawn.jobCursor === modelData.id
+                interactive: true
+                onHovered: lawn.jobCursor = modelData.id
+                onClicked: lawn.store.toggleJob(modelData)
 
                 CheckBox {
                   checked: jobCard.done

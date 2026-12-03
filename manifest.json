@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "jpenagg.lawn",
   "name": "Lawn Almanac",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "author": "jpenagg",
   "license": "MIT",
   "description": "For lawn lovers: pick your grass and town, and it works out your USDA zone and frost dates, then shows when to mow, soil temperature, rain, and what is next on the lawn calendar.",

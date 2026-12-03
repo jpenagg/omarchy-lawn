@@ -13,7 +13,7 @@ Click the grass in the bar for a short stack of cards:
 - **Frost-free:** the usual last frost of spring and first of fall, which the calendar hangs on.
 - **Calendar:** the job that is next, or every job whose window is open right now. Each has a check box. "Full calendar" shows the whole year. Jobs you never do can be switched off under "Jobs I do" in the settings; dethatching starts off for cool-season grass, which rarely builds enough thatch to need it.
 
-The bar icon's blades stand taller the faster the grass is growing, and carry a dot while a calendar job is open and not yet checked off.
+The bar icon carries a dot while a calendar job is open and not yet checked off.
 
 The grasses, the zones, and the calendar's jobs follow lawn practice in the United States, and the text is English only. The weather cards work anywhere. South of the equator the calendar shifts by six months, which has not been tried on a real lawn.
 
