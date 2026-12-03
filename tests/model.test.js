@@ -420,6 +420,14 @@ test("the mowing window is the next dry stretch of daylight", () => {
   const night = Model.parseConditions(weather({ current: { time: "2026-06-15T21:00", soil_temperature_6cm: 17 } }))
   assert.equal(Model.mowWindow(night).window.dayOffset, 1)
 
+  // A frosty night: not until three hours after the air is above 1°C. Below
+  // freezing all day: no window, because of the frost.
+  const frostNight = Model.parseConditions(weather({ current: { time: "2026-06-15T21:00", soil_temperature_6cm: 17 } },
+    hoursWhere((date, hour) => date === "2026-06-15" ? hour >= 21 : hour <= 8, { temperature_2m: [-2, 8] })))
+  assert.deepEqual(Model.mowWindow(frostNight).window, { dayOffset: 1, from: 12, to: 20 })
+  const frozen = Model.parseConditions(weather(null, hoursWhere(() => true, { temperature_2m: [0, 0] })))
+  assert.deepEqual(Model.mowWindow(frozen), { window: null, reason: "frost" })
+
   // No hourly forecast: nothing to say.
   assert.deepEqual(Model.mowWindow(null), { window: null, reason: "" })
   assert.deepEqual(Model.mowWindow(Model.parseConditions(weather({ hourly: null }))), { window: null, reason: "" })
@@ -548,6 +556,39 @@ test("today's mowing weather is judged from the forecast alone", () => {
   const cool = Model.parseConditions(weather(null, all({ soil_temperature_6cm: 11 })))
   assert.equal(Model.mowingToday(cool, "2026-06-15", "Bermuda"), "resting")
   assert.equal(Model.mowingToday(cool, "2026-06-15", "Tall fescue"), "today")
+
+  // Old Bridge on 2 December 2026: soil 5.3°C around now and a mild week.
+  // Fescue has stopped putting on height, so there is nothing to mow.
+  const lateFall = Model.parseConditions(weather(daily((time) => ({ temperature_2m_max: time.map(() => 12), temperature_2m_min: time.map(() => 4) })), all({ soil_temperature_6cm: 5.3 })))
+  assert.equal(Model.mowingToday(lateFall, "2026-06-15", "Tall fescue"), "resting")
+  // A mild day after a cold week warms the soil before the grass wakes up.
+  const thaw = Model.parseConditions(weather(daily((time) => ({ temperature_2m_max: time.map(() => 6), temperature_2m_min: time.map(() => -2) })), all({ soil_temperature_6cm: 9 })))
+  assert.equal(Model.mowingToday(thaw, "2026-06-15", "Tall fescue"), "resting")
+  assert.equal(Model.isDormant(thaw, "2026-06-15", "Tall fescue"), true)
+})
+
+test("new grass is left unmown until it has come up and rooted", () => {
+  const mild = Model.parseConditions(weather())
+  const seeded = (id, date) => ({ done: { [id]: [date] } })
+  // Tall fescue: up in 12 days at most, then three weeks.
+  assert.equal(Model.seedlingDays("Tall fescue"), 33)
+  assert.equal(Model.mowingToday(mild, "2026-06-15", "Tall fescue", seeded("overseed", "2026-06-05")), "seedling")
+  assert.equal(Model.seededOn(seeded("overseed", "2026-06-05"), "2026-06-15", "Tall fescue"), "2026-06-05")
+  assert.equal(Model.mowingToday(mild, "2026-06-15", "Tall fescue", seeded("overseed", "2026-05-01")), "today")
+  // Bluegrass is slow to come up, so it waits longer.
+  assert.equal(Model.mowingToday(mild, "2026-06-15", "Kentucky bluegrass", seeded("overseed", "2026-05-01")), "seedling")
+  // Warm-season seeding is the "plant" job; sod gets two weeks.
+  assert.equal(Model.mowingToday(mild, "2026-06-15", "Bermuda", seeded("plant", "2026-06-10")), "seedling")
+  assert.equal(Model.seedlingDays("St. Augustine"), 14)
+  // Other jobs, dates still to come, junk, and no log change nothing.
+  assert.equal(Model.mowingToday(mild, "2026-06-15", "Tall fescue", seeded("aerate", "2026-06-10")), "today")
+  assert.equal(Model.mowingToday(mild, "2026-06-15", "Tall fescue", seeded("overseed", "2026-06-20")), "today")
+  assert.equal(Model.mowingToday(mild, "2026-06-15", "Tall fescue", seeded("overseed", MARKUP)), "today")
+  assert.equal(Model.mowingToday(mild, "2026-06-15", "Tall fescue", null), "today")
+  // A dormant lawn is resting, seeded or not.
+  const all = (values) => (time) => { const out = {}; for (const f in values) out[f] = time.map(() => values[f]); return out }
+  const cold = Model.parseConditions(weather(null, all({ soil_temperature_6cm: 3 })))
+  assert.equal(Model.mowingToday(cold, "2026-06-15", "Tall fescue", seeded("overseed", "2026-06-05")), "resting")
 })
 
 test("growth is paced by how well the week's temperatures suit the grass", () => {
@@ -558,7 +599,10 @@ test("growth is paced by how well the week's temperatures suit the grass", () =>
   assert.equal(Model.growthPace(mild, "2026-06-15", "Bermuda"), "steady")
 
   const week = (max, min) => Model.parseConditions(weather(daily((time) => ({ temperature_2m_max: time.map(() => max), temperature_2m_min: time.map(() => min) }))))
-  assert.equal(Model.growthPace(week(12, 2), "2026-06-15", "Tall fescue"), "slow")
+  assert.equal(Model.growthPace(week(13, 3), "2026-06-15", "Tall fescue"), "slow")
+  // Barely above stopped is slow, not steady.
+  assert.equal(Model.growthPace(week(13, 3.2), "2026-06-15", "Tall fescue"), "slow")
+  assert.equal(Model.growthPace(week(15, 5), "2026-06-15", "Tall fescue"), "steady")
   assert.equal(Model.growthPace(week(6, 0), "2026-06-15", "Tall fescue"), "none")
   assert.equal(Model.growthPace(null, "2026-06-15", "Tall fescue"), "")
 
@@ -675,12 +719,12 @@ test("network access is fixed, HTTPS, timed, capped, and all in the service", ()
 test("every string the panel asks for is in the English catalog", () => {
   const keys = new Set()
   for (const match of allQml.matchAll(/(?:words|wording|strings)\.tn?\("([^"]+)"/g)) keys.add(match[1])
-  for (const state of ["resting", "today", "tomorrow", "wet", "hot"]) keys.add("mow." + state)
+  for (const state of ["resting", "seedling", "today", "tomorrow", "wet", "frost", "hot"]) keys.add("mow." + state)
   for (const pace of ["fast", "steady", "slow", "none"]) keys.add("pace." + pace)
   for (const status of ["resting", "ok", "rain", "give"]) keys.add("water." + status)
   for (const source of ["weather", "network", "none"]) keys.add("location.source." + source)
   for (const status of ["off", "unavailable", "noLocation", "loading"]) keys.add("conditions." + status)
-  for (const key of ["units.in", "units.mm", "units.fahrenheit", "units.celsius", "mow.height.in", "mow.height.cm", "calendar.all", "calendar.less", "unknown"]) keys.add(key)
+  for (const key of ["units.in", "units.mm", "units.fahrenheit", "units.celsius", "mow.height.in", "mow.height.cm", "mow.firstCut.in", "mow.firstCut.cm", "calendar.all", "calendar.less", "unknown"]) keys.add(key)
   for (const grass of Model.GRASSES) keys.add("grass." + grass.id)
   for (const id of Model.jobIds()) keys.add("job." + id)
 

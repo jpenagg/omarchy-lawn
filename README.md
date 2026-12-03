@@ -7,7 +7,7 @@ An Omarchy shell plugin for people who love their grass. Nothing to log and noth
 Click the grass in the bar for a short stack of cards:
 
 - **Header:** the name, Lawn Almanac, and your grass, zone, and town as three chips. Click the chips to change any of them.
-- **Mowing:** the dry stretch of daylight to mow in, today or tomorrow, and the height to cut at. It says so when it is too wet or too hot to mow, or the grass is not growing.
+- **Mowing:** the dry stretch of daylight to mow in, today or tomorrow, and the height to cut at. It says so when it is too wet, frosty, or too hot to mow, when the grass is not growing, or when new grass from a seeding you checked off is still too young to cut.
 - **Soil:** soil temperature and how fast the grass is growing.
 - **Rain this week:** what fell, what is coming, and whether to water.
 - **Frost-free:** the usual last frost of spring and first of fall, which the calendar hangs on.
@@ -47,7 +47,7 @@ Middle-click the bar icon to refresh. From a script or keybinding:
 ```bash
 omarchy-shell jpenagg.lawn toggle            # open or close the panel
 omarchy-shell jpenagg.lawn done overseed     # check a calendar job off
-omarchy-shell jpenagg.lawn status            # resting, today, tomorrow, wet, or hot
+omarchy-shell jpenagg.lawn status            # resting, seedling, today, tomorrow, wet, frost, or hot
 ```
 
 Job ids for `done`: `preEmergent`, `springFeed`, `grubs`, `overseed`, `aerate`, `fallFeed`, `winterizer` for cool-season grass; `preEmergent`, `dethatch`, `plant`, `summerFeed`, `aerate`, `grubs`, `fallPreEmergent` for warm-season.
@@ -69,8 +69,9 @@ Inches and °F are used where the system locale is US English; millimeters and �
 
 ## How it works out its advice
 
-- **The mowing window** is the next stretch of daylight, today or tomorrow, that starts at 9 or later (dew), has had no rain in the three hours before it, and stays under 32°C.
-- **Resting** is called when the soil, averaged over the hours around now, is below 5°C for cool-season grass or 13°C for warm-season.
+- **The mowing window** is the next stretch of daylight, today or tomorrow, that starts at 9 or later (dew), has had no rain and no air at 1°C or colder (frost) in the three hours before it, and stays under 32°C.
+- **Resting** is called when the soil, averaged over the hours around now, is below 7°C (45°F) for cool-season grass or 13°C (55°F) for warm-season, or when the past week has been too cold for the grass to grow. That second test keeps one mild day in winter from calling for a mow.
+- **New grass** is left unmown after you check off overseeding (or seeding, sodding or plugging, for warm-season grass): for as long as the slowest seed takes to come up plus three weeks, which is 33 days for tall fescue and 51 for Kentucky bluegrass, or two weeks for sod and plugs. The card says what height to let it reach before the first cut.
 - **Growth** is how well the past week's temperatures suited the grass (cool-season grass grows best around 15 to 24°C, warm-season around 27 to 35°C).
 - **Water** compares the week's rain with 80% of the week's reference evapotranspiration, which is roughly what turf uses. It says nothing about watering while the grass is barely growing.
 - **Climate** comes from thirty years of daily lows (1991 to 2020) at the lawn's location:

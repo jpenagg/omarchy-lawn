@@ -174,15 +174,18 @@ Panel {
 
   // ---- What the cards say.
 
+  // The height to cut at, or for new grass the height to let it reach first.
   function mowHeight() {
     var height = Model.mowHeight(store.grassType, wording.imperial)
-    return wording.t(wording.imperial ? "mow.height.in" : "mow.height.cm").arg(wording.number(height.low)).arg(wording.number(height.high))
+    var unit = wording.imperial ? "in" : "cm"
+    if (store.mowingState === "seedling") return wording.t("mow.firstCut." + unit).arg(wording.number(height.high))
+    return wording.t("mow.height." + unit).arg(wording.number(height.low)).arg(wording.number(height.high))
   }
 
   // The dry stretch of daylight to mow in, when there is one.
   function mowValue() {
     var slot = store.mowing.window
-    if (!slot || store.mowingState === "resting") return wording.t("unknown")
+    if (!slot || store.mowingState === "resting" || store.mowingState === "seedling") return wording.t("unknown")
     return wording.t("range").arg(wording.hour(slot.from)).arg(wording.hour(slot.to))
   }
 
@@ -223,7 +226,8 @@ Panel {
     function refresh(): void { if (lawn.store) lawn.store.refreshNow() }
     // Checks a calendar job off by its id (see the README for the list).
     function done(job: string): string { return lawn.store ? lawn.store.finishJob(job) : "unavailable" }
-    // What today is like for mowing: resting, today, tomorrow, wet, or hot.
+    // What today is like for mowing: resting, seedling, today, tomorrow, wet,
+    // frost, or hot.
     function status(): string { return lawn.store ? lawn.store.mowingState : "" }
     // Which copy of the service this widget is using: "shared" when the shell
     // handed over the plugin's one service, "private" when it fell back to its own.

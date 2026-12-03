@@ -732,16 +732,25 @@ function growthFactor(meanC, grassType) {
   return 1 - 0.7 * ramp(meanC, 24, 32)
 }
 
-// Below this soil temperature the grass has stopped growing.
+// Below this soil temperature the grass has stopped putting on height:
+// about 45°F for cool-season grass, 55°F for warm-season.
 function dormancySoilC(grassType) {
-  return isWarmSeason(grassType) ? 13 : 5
+  return isWarmSeason(grassType) ? 13 : 7
 }
+
+// Below this, the week has been too cold for the grass to grow, whatever
+// the soil says today. A mild day after a cold week warms the top of the
+// soil long before the grass wakes up, so it takes a few warm days running
+// to lift this.
+var DORMANT_GROWTH = 0.2
 
 function isDormant(conditions, today, grassType) {
   if (!conditions) return false
   var soil = conditions.soilMeanC !== null && conditions.soilMeanC !== undefined ? conditions.soilMeanC : conditions.soilC
   if (soil === null || soil === undefined) soil = meanTemp(dayFor(conditions, today))
-  return soil !== null && soil < dormancySoilC(grassType)
+  if (soil !== null && soil < dormancySoilC(grassType)) return true
+  var growth = recentGrowth(conditions, today, grassType)
+  return growth !== null && growth < DORMANT_GROWTH
 }
 
 // The week's average growth factor (0 stopped, 1 flat out), or null when the
@@ -760,15 +769,19 @@ function recentGrowth(conditions, today, grassType) {
 
 // ---- Mowing.
 
-// The earliest the dew is usually off, and how long grass needs after rain.
+// The earliest the dew is usually off, and how long grass needs after rain
+// or frost.
 var MOW_FROM_HOUR = 9
 var DRYING_HOURS = 3
 var TOO_HOT_C = 32
+// Air this cold puts frost on the grass, or keeps it frozen: walking on it
+// or mowing it then breaks the blades.
+var FROST_AIR_C = 1
 
-// The next stretch of daylight that is dry and not too hot, today or
-// tomorrow: {window: {dayOffset, from, to} or null, reason: "wet", "hot", or
-// "" when the hourly forecast is missing}. Hours are 0 to 24, local to the
-// lawn.
+// The next stretch of daylight that is dry, thawed, and not too hot, today or
+// tomorrow: {window: {dayOffset, from, to} or null, reason: "wet", "frost",
+// "hot", or "" when the hourly forecast is missing}. Hours are 0 to 24, local
+// to the lawn.
 function mowWindow(conditions) {
   var none = { window: null, reason: "" }
   if (!conditions || !conditions.now || !conditions.hours || conditions.hours.length === 0) return none
@@ -776,6 +789,7 @@ function mowWindow(conditions) {
   var nowHour = parseInt(conditions.now.slice(11, 13), 10)
   var hours = conditions.hours
   var wet = false
+  var frost = false
   var hot = false
   var run = null
 
@@ -790,31 +804,67 @@ function mowWindow(conditions) {
     var daylight = entry.hour >= MOW_FROM_HOUR && entry.hour < sunset
 
     var rain = 0
-    for (var back = Math.max(0, i - DRYING_HOURS); back <= i; back++) rain += hours[back].rainMm || 0
+    var isFrosty = false
+    for (var back = Math.max(0, i - DRYING_HOURS); back <= i; back++) {
+      rain += hours[back].rainMm || 0
+      if (hours[back].tempC !== null && hours[back].tempC <= FROST_AIR_C) isFrosty = true
+    }
     var isWet = rain >= 0.1
     var isHot = entry.tempC !== null && entry.tempC >= TOO_HOT_C
 
-    if (daylight && !isWet && !isHot) {
+    if (daylight && !isWet && !isFrosty && !isHot) {
       if (!run) run = { dayOffset: dayOffset, from: entry.hour, to: entry.hour + 1 }
       else run.to = entry.hour + 1
       continue
     }
     if (run) break
     if (daylight && isWet) wet = true
+    else if (daylight && isFrosty) frost = true
     else if (daylight && isHot) hot = true
   }
 
   if (run) return { window: run, reason: "" }
-  return { window: null, reason: wet ? "wet" : (hot ? "hot" : "") }
+  return { window: null, reason: wet ? "wet" : (frost ? "frost" : (hot ? "hot" : "")) }
+}
+
+// How long new grass is left unmown after seeding: until the slowest seed
+// has come up, and three weeks more for it to root and reach mowing height.
+// Sod and plugs, which do not germinate, get two weeks to knit in.
+var SEEDLING_WEEKS_AFTER_GERMINATION = 3
+var SOD_ROOTING_DAYS = 14
+
+function seedlingDays(grassType) {
+  var germ = grassFor(grassType).germDays
+  return germ ? germ[1] + SEEDLING_WEEKS_AFTER_GERMINATION * 7 : SOD_ROOTING_DAYS
+}
+
+// The day the lawn was last seeded, if new grass from it is still too young
+// to mow, or "". Seeding is a calendar job checked off in the log.
+function seededOn(log, today, grassType) {
+  if (!log || !log.done || !isDate(today)) return ""
+  var hold = seedlingDays(grassType)
+  var jobs = isWarmSeason(grassType) ? WARM_SEASON_JOBS : COOL_SEASON_JOBS
+  var latest = ""
+  for (var i = 0; i < jobs.length; i++) {
+    if (jobs[i].seeding !== true) continue
+    var dates = Array.isArray(log.done[jobs[i].id]) ? log.done[jobs[i].id] : []
+    for (var d = 0; d < dates.length; d++) {
+      if (!isDate(dates[d]) || dates[d] > today || daysBetween(dates[d], today) >= hold) continue
+      if (dates[d] > latest) latest = dates[d]
+    }
+  }
+  return latest
 }
 
 // What today is like for mowing: "resting" (too cold for the grass to grow,
-// so nothing to mow), "today" (a dry stretch of daylight today), "tomorrow"
-// (the next one is tomorrow), "wet" or "hot" (none in sight), or "" when
-// there is no forecast to go on.
-function mowingToday(conditions, today, grassType) {
+// so nothing to mow), "seedling" (new grass from a recent seeding, too young
+// to cut), "today" (a dry stretch of daylight today), "tomorrow" (the next
+// one is tomorrow), "wet", "frost" or "hot" (none in sight), or "" when there
+// is no forecast to go on.
+function mowingToday(conditions, today, grassType, log) {
   if (!conditions) return ""
   if (isDormant(conditions, today, grassType)) return "resting"
+  if (seededOn(log, today, grassType) !== "") return "seedling"
   var next = mowWindow(conditions)
   if (next.window) return next.window.dayOffset === 0 ? "today" : "tomorrow"
   return next.reason
@@ -828,7 +878,7 @@ function growthPace(conditions, today, grassType) {
   var rate = recentGrowth(conditions, today, grassType)
   if (rate === null) return ""
   if (rate >= 0.7) return "fast"
-  if (rate >= 0.3) return "steady"
+  if (rate >= 0.4) return "steady"
   return rate > 0.05 ? "slow" : "none"
 }
 
@@ -847,8 +897,7 @@ function waterBalance(conditions, today, grassType) {
   var deficit = need !== null ? Math.max(0, need - (rain || 0)) : null
 
   var status = ""
-  var growing = recentGrowth(conditions, today, grassType)
-  if (isDormant(conditions, today, grassType) || (growing !== null && growing < 0.2)) status = "resting"
+  if (isDormant(conditions, today, grassType)) status = "resting"
   else if (deficit === null) status = ""
   else if (deficit < 3) status = "ok"
   else if ((ahead || 0) >= deficit) status = "rain"
@@ -978,6 +1027,8 @@ if (typeof module !== "undefined") {
     isDormant: isDormant,
     recentGrowth: recentGrowth,
     mowWindow: mowWindow,
+    seedlingDays: seedlingDays,
+    seededOn: seededOn,
     mowingToday: mowingToday,
     growthPace: growthPace,
     waterBalance: waterBalance,

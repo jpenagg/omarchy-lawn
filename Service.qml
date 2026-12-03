@@ -97,7 +97,7 @@ Item {
 
   // ---- What the panel shows, all derived.
   // What today is like for mowing, and the dry stretch of daylight if any.
-  readonly property string mowingState: Model.mowingToday(activeConditions, today, grassType)
+  readonly property string mowingState: Model.mowingToday(activeConditions, today, grassType, log)
   readonly property var mowing: Model.mowWindow(activeConditions)
   // How fast the grass is growing: in words, and from 0 to 1.
   readonly property string pace: Model.growthPace(activeConditions, today, grassType)
